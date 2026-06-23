@@ -1,0 +1,270 @@
+{
+    "display_name": "Victor",
+    "greeting_emoji": "🦖",
+    "primary_color": "#4A90E2",
+    "secondary_color": "#87CEEB",
+    "background_color": "#E3F2FD",
+    "text_color": "#FFFFFF",
+    "show_photo": true,
+    "show_clock": true,
+    "show_logout_button": true,
+    "logout_requires_password": false,
+    "icon_size": 150,
+    "columns": 5,
+    "apps": [
+        {
+            "name": "GCompris",
+            "desktop_file": "org.kde.gcompris",
+            "comment": "Vários jogos"
+        },
+        {
+            "name": "Pintar",
+            "desktop_file": "tuxpaint",
+            "comment": "Desenho"
+        },
+        {
+            "name": "Desenho",
+            "desktop_file": "com.github.maoschanz.drawing",
+            "comment": "Desenhar"
+        },
+        {
+            "name": "Senhor Cabeça",
+            "desktop_file": "org.kde.ktuberling",
+            "comment": "Montar bonecos"
+        },
+        {
+            "name": "Memória de Sons",
+            "desktop_file": "org.kde.blinken",
+            "comment": "Cores e sons"
+        },
+        {
+            "name": "Mouse Mágico",
+            "desktop_file": "gamine",
+            "comment": "Brincar com o mouse"
+        },
+        {
+            "name": "Klotski",
+            "desktop_file": "org.gnome.Klotski",
+            "comment": "Mover blocos"
+        },
+        {
+            "name": "Bolinhas",
+            "desktop_file": "frozen-bubble",
+            "comment": "Atirar bolinhas"
+        },
+        {
+            "name": "Block Attack",
+            "desktop_file": "blockattack",
+            "comment": "Tetris colorido"
+        },
+        {
+            "name": "KDiamond",
+            "desktop_file": "org.kde.kdiamond",
+            "comment": "Combinar diamantes"
+        },
+        {
+            "name": "KapMan",
+            "desktop_file": "org.kde.kapman",
+            "comment": "Pac-Man"
+        },
+        {
+            "name": "Lights Off",
+            "desktop_file": "org.gnome.LightsOff",
+            "comment": "Apagar as luzes"
+        },
+        {
+            "name": "Cinco ou Mais",
+            "desktop_file": "org.gnome.five-or-more",
+            "comment": "Alinhar bolinhas"
+        },
+        {
+            "name": "Swell Foop",
+            "desktop_file": "org.gnome.SwellFoop",
+            "comment": "Estourar bolinhas"
+        },
+        {
+            "name": "Tetris",
+            "desktop_file": "org.gnome.Quadrapassel",
+            "comment": "Encaixar pecas"
+        },
+        {
+            "name": "SuperTux",
+            "desktop_file": "supertux2",
+            "comment": "Aventura de pinguim"
+        },
+        {
+            "name": "SuperTuxKart",
+            "desktop_file": "supertuxkart",
+            "comment": "Corrida de kart"
+        },
+        {
+            "name": "KNetwalk",
+            "desktop_file": "org.kde.knetwalk",
+            "comment": "Conectar pecas"
+        },
+        {
+            "name": "Tetravex",
+            "desktop_file": "org.gnome.Tetravex",
+            "comment": "Quebra-cabeca"
+        },
+        {
+            "name": "Atomix",
+            "desktop_file": "atomix",
+            "comment": "A puzzle game about atoms and molecules"
+        },
+        {
+            "name": "BurgerSpace",
+            "desktop_file": "burgerspace",
+            "comment": "A hamburger-smashing video game"
+        },
+        {
+            "name": "Frogatto",
+            "desktop_file": "frogatto",
+            "comment": "Young frog's adventure"
+        },
+        {
+            "name": "Klickety",
+            "desktop_file": "org.kde.klickety",
+            "comment": ""
+        },
+        {
+            "name": "SameGame",
+            "desktop_file": "org.kde.ksame",
+            "comment": ""
+        },
+        {
+            "name": "Tux Math",
+            "desktop_file": "tuxmath",
+            "comment": "Tux Math - Learn math with Tux!"
+        },
+        {
+            "name": "Cebolinha",
+            "exec": "jogo-cebolinha",
+            "icon": "/etc/kid-launcher/icons/cebolinha.png",
+            "comment": "Cebolinha e Floquinho"
+        },
+        {
+            "name": "Abelinha",
+            "exec": "jogo-abelinha",
+            "icon": "/etc/kid-launcher/icons/abelinha.png",
+            "comment": "Abelhinha Maya"
+        }
+    ],
+    "shortcuts": [
+        {
+            "name": "Happy Clicks",
+            "exec": "google-chrome --start-maximized --app=https://www.happyclicks.net/ --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/happyclicks.png",
+            "comment": "Jogos pra 2-5 anos"
+        },
+        {
+            "name": "Kidmons",
+            "exec": "google-chrome --start-maximized --app=https://kidmons.com/ --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/kidmons.png",
+            "comment": "Jogos visuais HTML5"
+        },
+        {
+            "name": "Iguinho",
+            "exec": "google-chrome --start-maximized --app=https://www.iguinho.com.br/jogos.html --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/iguinho.png",
+            "comment": "Jogos infantis BR"
+        },
+        {
+            "name": "Atividades Educativas",
+            "exec": "google-chrome --start-maximized --app=https://www.atividadeseducativas.com.br/index.php?procurar_por=html5 --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/atividadesedu.png",
+            "comment": "Jogos educativos BR"
+        },
+        {
+            "name": "Vila Sesamo Dino",
+            "exec": "google-chrome --start-maximized --app=https://interactive.sesameonline.net/games/prod/228-erniesdinodaycare/daeaf242d6b1f91f2dba79b0eefb65ebff195fb2/run/index.html --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/sesame.png",
+            "comment": "Ernie e os dinossauros"
+        },
+        {
+            "name": "Pintar Livre",
+            "exec": "google-chrome --start-maximized --app=https://www.friv.com/z/games/frivcoloring/index-x.html --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/friv.png",
+            "comment": "Pintura digital"
+        },
+        {
+            "name": "Pintar Natal",
+            "exec": "google-chrome --start-maximized --app=https://www.friv.com/z/games/colormechristmas/index-x.html --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/friv.png",
+            "comment": "Pintar cenas de Natal"
+        },
+        {
+            "name": "Pintar Princesa",
+            "exec": "google-chrome --start-maximized --app=https://www.friv.com/z/games/colormeprincess/index-x.html --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/friv.png",
+            "comment": "Princesas pra colorir"
+        },
+        {
+            "name": "Unir Maiusculas",
+            "exec": "google-chrome --start-maximized --app=https://www.coquinhos.com/jogos/unir-maiusculas/ --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/coquinhos.png",
+            "comment": "Aprender as letras maiusculas"
+        },
+        {
+            "name": "Dia da Bandeira",
+            "exec": "google-chrome --start-maximized --app=https://www.atividadeseducativas.com.br/atividades/4262_dia_da_bandeira_g1_quiz/index.html --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/atividadesedu.png",
+            "comment": "Quiz da bandeira do Brasil"
+        },
+        {
+            "name": "Damas",
+            "exec": "google-chrome --start-maximized --app=https://cdn.redfoc.com/demo/checkers_phaser/ --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/damas.png",
+            "comment": "Jogo de damas"
+        },
+        {
+            "name": "Batalha Digitacao",
+            "exec": "google-chrome --start-maximized --app=https://www.cokoplay.com/games/typing-battle/ --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/cokoplay.png",
+            "comment": "Treinar digitacao"
+        },
+        {
+            "name": "Caca-Palavras: Comida (EN)",
+            "exec": "google-chrome --start-maximized --app=https://www.atividadeseducativas.com.br/atividades/16842_caca_ingles_alimentos/index.html --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/atividadesedu.png",
+            "comment": "Caca-palavras em ingles - alimentos"
+        },
+        {
+            "name": "Caca-Palavras: Natal (EN)",
+            "exec": "google-chrome --start-maximized --app=https://www.eslgamesplus.com/members/html5/wordsearch/christmas-wordsearch/wordsearch.html --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/eslgames.png",
+            "comment": "Caca-palavras em ingles - natal"
+        },
+        {
+            "name": "Digitar Rapido",
+            "exec": "google-chrome --start-maximized --app=https://media.safekidgames.com/type-fast-words/index.html --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/safekidgames.png",
+            "comment": "Treinar digitacao rapida"
+        },
+        {
+            "name": "Tiny Fingers",
+            "exec": "google-chrome --start-maximized --app=https://tinyfingers.net/ --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/tinyfingers.png",
+            "comment": ""
+        },
+        {
+            "name": "Smart Kids",
+            "exec": "google-chrome --start-maximized --app=https://www.smartkids.com.br --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/smartkids.png",
+            "comment": "Jogos e musicas infantis BR"
+        },
+        {
+            "name": "Toy Theater",
+            "exec": "google-chrome --start-maximized --app=https://toytheater.com --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/toytheater.png",
+            "comment": "Jogos visuais HTML5"
+        },
+        {
+            "name": "Starfall",
+            "exec": "google-chrome --start-maximized --app=https://www.starfall.com --user-data-dir=/home/victor/.config/chrome-victor",
+            "icon": "/etc/kid-launcher/icons/starfall.png",
+            "comment": "Sons e letras com imagens"
+        }
+    ],
+    "_notes": "Victor (4 anos): SEM internet. 14 apps locais visuais."
+}

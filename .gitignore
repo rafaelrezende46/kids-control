@@ -2,7 +2,6 @@
 *.log
 *.bak
 *.bak.*
-config/example/user-*.json
 /etc/
 __pycache__/
 *.pyc

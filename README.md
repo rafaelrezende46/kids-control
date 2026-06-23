@@ -1,111 +1,164 @@
 # kid-control
 
-Sistema de controle parental para Linux, desenvolvido para uso em lan house doméstica. Permite gerenciar o tempo de uso, bônus, apps e sites das crianças por meio de um painel web.
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)
+![GTK](https://img.shields.io/badge/GTK-3-4A90D9?logo=gnome&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-Mint%2022%20%2F%20Ubuntu%2024-E95420?logo=linux&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-yellow.svg)
 
----
+Parental control system for Linux, built for home use. Manages screen time, bonuses, apps and blocked sites through a web dashboard — no cloud required, everything runs locally.
 
-## Funcionalidades
+<!-- Add screenshot here -->
 
-- **Painel web** (Flask, porta 5000) — gerenciamento completo em tempo real
-- **Launcher fullscreen** (GTK3) — substitui o desktop, as crianças só veem o que você liberar
-- **Sistema de bônus soberano** — bônus ignora horário e limite diário; ao esgotar, avalia regularmente
-- **Limites diários e horários** — integração com Timekpr-nExT para enforcement no nível do PAM
-- **Limite semanal de apps** — conta dias distintos de uso por semana, bloqueia ao atingir o limite
-- **Blocklist de sites** — editar no painel aplica imediatamente via `/etc/hosts` + flush do cache DNS
-- **Log detalhado** — watcher registra login/logout/bônus/regular/motivo do logout forçado
+## Features
 
----
+- **Web dashboard** — manage all kids from a browser, changes apply immediately
+- **Fullscreen launcher** (GTK3) — replaces the desktop; kids only see what you allow
+- **Sovereign bonus system** — bonus minutes bypass schedule and daily limits; when exhausted, regular rules kick in automatically
+- **Schedule + daily limits** — integrated with Timekpr-nExT for PAM-level session enforcement
+- **Weekly app variety limit** — counts distinct days per app per week; blocks when the limit is reached
+- **Site blocklist** — edits in the dashboard write `/etc/hosts` and flush the DNS cache instantly
+- **Detailed watcher log** — every login, logout, bonus tick and forced logout (with reason) is logged
 
-## Arquitetura
+## Tech Stack
 
-```
-/opt/kid-dashboard/
-  server.py                  # Dashboard Flask (roda como root via systemd)
+| Layer | Tech |
+|---|---|
+| Dashboard | Python 3 + Flask |
+| Database | SQLite 3 |
+| Launcher | Python 3 + GTK3 (PyGObject) |
+| Session manager | Openbox + custom wrapper |
+| Time enforcement | Timekpr-nExT (PAM) |
+| Cron | `/etc/cron.d` (1 min watcher) |
+| System service | systemd |
 
-/usr/local/bin/
-  kid-launcher               # Launcher GTK3 fullscreen
-  kid-session-wrapper.sh     # Wrapper do Openbox: cursor, screensaver, inicia launcher
-  kid-bonus-watcher.py       # Watcher (cron 1x/min): consome bônus/regular, força logout
-  kid-sync-timekpr.py        # Propaga kid-config.json para o Timekpr-nExT
-  kid-restore-hours.sh       # Restaura horários após reset noturno
-  kid-activity-logger.py     # Loga janela ativa a cada 30s (por usuário)
+## Getting Started
 
-/var/lib/kid-dashboard/
-  kid-config.json            # Fonte da verdade: horários, limites, usuários
-  credits.db                 # SQLite: bônus, uso diário, uso semanal, créditos
-  public/state-<user>.json   # Estado atual de cada usuário (modo, minutos restantes)
-
-/etc/kid-launcher/
-  configs/<user>.json        # Configuração individual do launcher por usuário
-  icons/                     # Ícones PNG dos atalhos de sites
-  photos/                    # Fotos de perfil das crianças
-  backgrounds/               # Papéis de parede
-
-/etc/systemd/system/
-  kid-dashboard.service      # Serviço do painel web
-
-/etc/cron.d/
-  kid-bonus-watcher          # Executa o watcher todo minuto como root
-```
-
----
-
-## Requisitos
+### Prerequisites
 
 - Linux Mint 22 / Ubuntu 24.04
-- Python 3 + Flask (`pip3 install flask`)
-- [Timekpr-nExT](https://launchpad.net/timekpr-next) instalado e configurado
+- Python 3.10+
+- `pip3`, `python3-gi` (GTK3 bindings)
+- [Timekpr-nExT](https://launchpad.net/timekpr-next) installed
 - Google Chrome
-- Openbox
-- GTK3 + PyGObject (`python3-gi`)
+- Openbox (`sudo apt install openbox`)
 
----
-
-## Instalação
+### Install
 
 ```bash
-git clone https://github.com/seu-usuario/kid-control.git
+git clone https://github.com/realdev-br/kid-control.git
 cd kid-control
 sudo bash install/install.sh
 ```
 
-Após instalar:
+That's it. The script installs dependencies, copies files, registers the systemd service and the cron job, and initialises the SQLite database.
 
-1. Crie um usuário Linux para cada criança: `sudo adduser <nome>`
-2. Edite `/var/lib/kid-dashboard/kid-config.json` com horários e limites
-3. Crie `/etc/kid-launcher/configs/<user>.json` para cada criança (veja exemplo em `config/example/`)
-4. Configure o Timekpr-nExT para cada usuário via `sudo timekpra --help`
-5. Configure o display manager (LightDM/GDM) para usar `kid-session-wrapper.sh` como sessão das crianças
+After install:
 
----
+```
+Dashboard → http://localhost:5000
+Watcher log → tail -f /var/log/kid-bonus-watcher.log
+```
 
-## Estrutura do kid-config.json
+### Configure
+
+1. **Edit the main config** — schedules and daily limits per user:
+
+   ```bash
+   sudo nano /var/lib/kid-dashboard/kid-config.json
+   ```
+
+   See [`config/example/kid-config.example.json`](config/example/kid-config.example.json) for the format.
+
+2. **Create a launcher config** for each child:
+
+   ```bash
+   sudo nano /etc/kid-launcher/configs/<username>.json
+   ```
+
+   See [`config/example/user.example.json`](config/example/user.example.json) for the format.
+
+3. **Add the kids as Linux users** (if not already):
+
+   ```bash
+   sudo adduser <username>
+   ```
+
+4. **Configure Timekpr-nExT** for each user so the PAM enforcement matches your `kid-config.json`. Run `kid-sync-timekpr.py` once to sync automatically:
+
+   ```bash
+   sudo /usr/local/bin/kid-sync-timekpr.py
+   ```
+
+5. **Set the session** — in your display manager (LightDM/GDM), point the kids' session to `/usr/local/bin/kid-session-wrapper.sh`.
+
+## Project Structure
+
+```
+kid-control/
+├── install/
+│   └── install.sh                  # One-shot installer
+├── src/
+│   ├── dashboard/
+│   │   └── server.py               # Flask dashboard (runs as root via systemd)
+│   ├── launcher/
+│   │   ├── kid-launcher            # GTK3 fullscreen launcher
+│   │   ├── kid-session-wrapper.sh  # Openbox session wrapper (cursor, screensaver)
+│   │   └── kid-activity-logger.py  # Logs active window every 30s per user
+│   ├── watcher/
+│   │   └── kid-bonus-watcher.py    # Cron watcher: consumes bonus/regular, forces logout
+│   └── sync/
+│       ├── kid-sync-timekpr.py     # Propagates kid-config.json to Timekpr-nExT
+│       └── kid-restore-hours.sh    # Restores hours after midnight reset
+├── systemd/
+│   └── kid-dashboard.service       # systemd unit for the dashboard
+├── cron/
+│   └── kid-bonus-watcher           # /etc/cron.d drop-in (runs every minute as root)
+└── config/
+    └── example/
+        ├── kid-config.example.json # Schedule and limit config example
+        └── user.example.json       # Per-user launcher config example
+```
+
+## Configuration Reference
+
+### `kid-config.json`
+
+Main config file at `/var/lib/kid-dashboard/kid-config.json`. Edited via the dashboard or directly.
 
 ```json
 {
   "victor": {
     "hours": {
       "1": "18;19;20;21",
-      "2": "18;19;20;21"
+      "2": "18;19;20;21",
+      "6": "10;11;12;13;14;15;16;17;18;19;20;21",
+      "7": "10;11;12;13;14;15;16;17;18;19;20;21"
     },
-    "daily_limits_seconds": [3600, 3600, 3600, 3600, 3600, 3600, 3600]
+    "daily_limits_seconds": [3600, 3600, 3600, 3600, 3600, 10800, 7200]
   }
 }
 ```
 
-Dias: 1=Segunda ... 7=Domingo. Horas separadas por `;`.
+| Field | Description |
+|---|---|
+| `hours` | Allowed hours per weekday (1=Mon … 7=Sun). Semicolon-separated integers. |
+| `daily_limits_seconds` | Daily limit in seconds, one value per weekday (Mon–Sun). |
 
----
-
-## Estrutura do config do launcher (`/etc/kid-launcher/configs/<user>.json`)
+### Per-user launcher config (`/etc/kid-launcher/configs/<user>.json`)
 
 ```json
 {
   "display_name": "Victor",
   "greeting_emoji": "🦖",
   "primary_color": "#4A90E2",
+  "icon_size": 150,
+  "columns": 5,
+  "weekly_limit_enabled": true,
+  "weekly_limit_days": 3,
   "apps": [
-    { "name": "GCompris", "desktop_file": "org.kde.gcompris", "comment": "Vários jogos" }
+    { "name": "GCompris", "desktop_file": "org.kde.gcompris", "comment": "Jogos educativos" }
   ],
   "shortcuts": [
     {
@@ -114,38 +167,38 @@ Dias: 1=Segunda ... 7=Domingo. Horas separadas por `;`.
       "icon": "/etc/kid-launcher/icons/iguinho.png",
       "comment": "Jogos infantis BR"
     }
-  ],
-  "weekly_limit_enabled": true,
-  "weekly_limit_days": 3
+  ]
 }
 ```
 
----
+| Field | Description |
+|---|---|
+| `weekly_limit_enabled` | Enables the weekly app variety limit for this user. |
+| `weekly_limit_days` | Max distinct days per week each app can be opened. |
+| `apps` | Local apps — resolved via `.desktop` file or `exec` + `icon` path. |
+| `shortcuts` | Web shortcuts — opened as Chrome apps in an isolated profile. |
 
-## Sistema de bônus
+## Bonus System
 
-- Bônus é concedido pelo painel (em minutos)
-- Enquanto `bonus > 0`: consume 1 min/tick, **ignora horário e limite diário**
-- Quando bônus zera: avalia no mesmo tick se pode continuar em modo regular
-- Ao final do dia: bônus expira automaticamente
+Bonuses are granted in minutes via the dashboard.
 
----
+- While `bonus > 0` — the watcher consumes 1 min/tick and **ignores schedule and daily limit**
+- When bonus reaches 0 — in the same tick, regular rules are evaluated: if the user is within schedule and has time left, continues normally; otherwise forces logout with a reason logged
+- At midnight — bonus expires; daily usage counter resets
 
 ## Logs
 
 ```bash
-# Watcher (bônus, logout, status)
+# Watcher — bonus, regular, logins, forced logouts with reason
 tail -f /var/log/kid-bonus-watcher.log
 
 # Dashboard
 journalctl -u kid-dashboard -f
 
-# Sync do Timekpr
+# Timekpr sync
 tail -f /var/log/kid-sync-timekpr.log
 ```
 
----
+## License
 
-## Licença
-
-MIT — Desenvolvido por [RealDev](https://github.com/realdev)
+MIT — Built by [RealDev](https://github.com/realdev-br)

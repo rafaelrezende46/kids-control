@@ -1,0 +1,6 @@
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+install/install.sh text eol=lf
+cron/* text eol=lf
+systemd/* text eol=lf

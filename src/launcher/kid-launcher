@@ -1,0 +1,885 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Kid Launcher v5 - bloqueio sem tempo + refresh rapido + notificacao."""
+
+import os, sys, json, getpass, subprocess, shlex, math, re, sqlite3
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import gi
+gi.require_version('Gtk', '3.0')
+gi.require_version('Gdk', '3.0')
+gi.require_version('GdkPixbuf', '2.0')
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
+import cairo
+
+CONFIG_DIR = Path("/etc/kid-launcher/configs")
+PHOTOS_DIR = Path("/etc/kid-launcher/photos")
+APPLICATIONS_DIRS = [
+    Path("/usr/share/applications"),
+    Path("/usr/local/share/applications"),
+    Path.home() / ".local/share/applications",
+    Path("/var/lib/snapd/desktop/applications"),
+    Path("/var/lib/flatpak/exports/share/applications"),
+]
+
+# Refresh tempo restante (segundos)
+REFRESH_INTERVAL_MS = 10000
+
+DB_FILE = Path("/var/lib/kid-dashboard/credits.db")
+
+DEFAULT_CONFIG = {
+    "display_name": "Crianca", "greeting_emoji": "",
+    "primary_color": "#4A90E2", "secondary_color": "#7BB7F0",
+    "background_color": "#E3F2FD", "text_color": "#FFFFFF",
+    "show_photo": True, "show_clock": True, "show_logout_button": True,
+    "icon_size": 160, "columns": 4, "apps": [], "shortcuts": []
+}
+
+
+def load_config():
+    user = getpass.getuser()
+    config_file = CONFIG_DIR / (user + ".json")
+    config = DEFAULT_CONFIG.copy()
+    if config_file.exists():
+        try:
+            with open(config_file, encoding="utf-8") as f:
+                config.update(json.load(f))
+        except Exception as e:
+            print("[ERRO] " + str(e), file=sys.stderr)
+    else:
+        config["display_name"] = user.capitalize()
+    config["_username"] = user
+    return config
+
+
+def parse_desktop_file(path):
+    try:
+        data = {}
+        in_main = False
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line == "[Desktop Entry]":
+                    in_main = True
+                    continue
+                if line.startswith("[") and in_main: break
+                if not in_main or "=" not in line: continue
+                k, v = line.split("=", 1)
+                data[k] = v
+        if data.get("NoDisplay","").lower() == "true": return None
+        if data.get("Hidden","").lower() == "true": return None
+        if data.get("Type", "Application") != "Application": return None
+        return data
+    except Exception:
+        return None
+
+
+def find_desktop_file(name_or_id):
+    target = name_or_id if name_or_id.endswith(".desktop") else name_or_id + ".desktop"
+    for d in APPLICATIONS_DIRS:
+        if not d.exists(): continue
+        for f in d.iterdir():
+            if f.name == target: return f
+            if name_or_id.lower() in f.name.lower(): return f
+    return None
+
+
+def collect_apps(config):
+    apps = []
+    for app_entry in config.get("apps", []):
+        if isinstance(app_entry, dict):
+            entry = {"name": app_entry.get("name","?"), "icon": app_entry.get("icon",""),
+                     "exec": app_entry.get("exec",""), "comment": app_entry.get("comment","")}
+            if "desktop_file" in app_entry:
+                df = find_desktop_file(app_entry["desktop_file"])
+                if df:
+                    data = parse_desktop_file(df)
+                    if data:
+                        if not entry["icon"]: entry["icon"] = data.get("Icon","")
+                        if not entry["exec"]: entry["exec"] = data.get("Exec","").split("%")[0].strip()
+            apps.append(entry)
+    for sc in config.get("shortcuts", []):
+        if isinstance(sc, dict):
+            apps.append({"name": sc.get("name","Atalho"), "icon": sc.get("icon","applications-internet"),
+                         "exec": sc.get("exec",""), "comment": sc.get("comment","")})
+    return apps
+
+
+
+
+
+
+
+
+
+
+def _read_state(user):
+    """Le estado completo da crianca do arquivo publico."""
+    try:
+        from pathlib import Path
+        import json as _json
+        f = Path("/var/lib/kid-dashboard/public/state-" + user + ".json")
+        if f.exists():
+            return _json.loads(f.read_text())
+    except Exception:
+        pass
+    return None
+
+
+def get_time_info(user):
+    """Retorna dict com modo e minutos restantes (lido do state file).
+    {'mode': 'regular'|'bonus'|'esgotado', 'minutes': N, 'left': N*60, 'is_bonus': bool}
+    """
+    state = _read_state(user)
+    if state:
+        mode = state.get("mode", "regular")
+        minutes = state.get("minutes_remaining", 0)
+        return {
+            "mode": mode,
+            "minutes": minutes,
+            "left": minutes * 60,
+            "limit": minutes * 60,
+            "spent": 0,
+            "is_bonus": (mode == "bonus")
+        }
+    return {"mode": "esgotado", "minutes": 0, "left": 0, "limit": 0, "spent": 0, "is_bonus": False}
+
+
+
+def make_circular_pixbuf(pixbuf, size):
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
+    ctx = cairo.Context(surface)
+    ctx.arc(size/2, size/2, size/2, 0, 2 * math.pi)
+    ctx.clip()
+    src_w = pixbuf.get_width(); src_h = pixbuf.get_height()
+    scale = max(size/src_w, size/src_h)
+    ctx.translate((size - src_w*scale) / 2, (size - src_h*scale) / 2)
+    ctx.scale(scale, scale)
+    Gdk.cairo_set_source_pixbuf(ctx, pixbuf, 0, 0)
+    ctx.paint()
+    return Gdk.pixbuf_get_from_surface(surface, 0, 0, size, size)
+
+
+# ============================================================
+# Janela "Sem tempo disponivel"
+# ============================================================
+class NoTimeWindow(Gtk.Window):
+    def __init__(self, config, time_info):
+        super().__init__(title="Sem tempo")
+        self.config = config
+        self.username = config["_username"]
+        self.time_info = time_info
+
+        self.set_decorated(False)
+        self.fullscreen()
+        self._apply_css()
+        self._build_ui()
+        # Verifica a cada 15s se tempo voltou
+        GLib.timeout_add(15000, self._check_again)
+        self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+
+    def _apply_css(self):
+        css = (
+            "window { background-color: " + self.config["background_color"] + "; }"
+            ".message-box { background-color: rgba(255,255,255,0.95); padding: 40px; border-radius: 30px; }"
+            ".big-emoji { font-size: 120px; }"
+            ".big-title { font-family: 'Quicksand', sans-serif; font-size: 48px; font-weight: bold; color: " + self.config["primary_color"] + "; }"
+            ".sub { font-family: sans-serif; font-size: 24px; color: #555; }"
+            ".info-line { font-family: monospace; font-size: 18px; color: #777; padding: 10px 20px; background: #f0f0f0; border-radius: 10px; }"
+            ".logout-btn { background-color: " + self.config["primary_color"] + "; color: white; font-size: 20px; font-weight: bold; padding: 16px 40px; border-radius: 25px; border: none; }"
+            ".logout-btn:hover { background-color: #357ABD; }"
+        )
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def _build_ui(self):
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.set_halign(Gtk.Align.CENTER)
+        outer.set_valign(Gtk.Align.CENTER)
+        self.add(outer)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        box.get_style_context().add_class("message-box")
+        box.set_halign(Gtk.Align.CENTER)
+        outer.pack_start(box, False, False, 0)
+
+        # Emoji grande
+        emoji = Gtk.Label(label="⏰")
+        emoji.get_style_context().add_class("big-emoji")
+        box.pack_start(emoji, False, False, 0)
+
+        # Titulo
+        title = Gtk.Label(label="Ops, " + self.config["display_name"] + "!")
+        title.get_style_context().add_class("big-title")
+        box.pack_start(title, False, False, 0)
+
+        # Mensagem
+        msg_text = "Voce nao tem tempo disponivel agora."
+        if self.time_info and self.time_info.get("limit", 0) > 0:
+            spent_min = self.time_info["spent"] // 60
+            limit_min = self.time_info["limit"] // 60
+            if spent_min >= limit_min:
+                msg_text = "Voce ja usou todo o seu tempo de hoje!"
+            else:
+                msg_text = "Agora nao e horario permitido pra usar o computador."
+        else:
+            msg_text = "Agora nao e horario permitido pra usar o computador."
+
+        sub = Gtk.Label(label=msg_text)
+        sub.get_style_context().add_class("sub")
+        sub.set_line_wrap(True)
+        sub.set_max_width_chars(40)
+        sub.set_justify(Gtk.Justification.CENTER)
+        box.pack_start(sub, False, False, 0)
+
+        # Info adicional
+        if self.time_info:
+            info_text = ("Limite hoje: " + str(self.time_info["limit"] // 60) + " min  |  "
+                        "Ja usou: " + str(self.time_info["spent"] // 60) + " min")
+            info = Gtk.Label(label=info_text)
+            info.get_style_context().add_class("info-line")
+            box.pack_start(info, False, False, 0)
+
+        # Status
+        status = Gtk.Label(label="Pedindo um minuto pro adulto liberar mais tempo? :)")
+        status.get_style_context().add_class("sub")
+        status.set_line_wrap(True)
+        status.set_max_width_chars(45)
+        status.set_justify(Gtk.Justification.CENTER)
+        box.pack_start(status, False, False, 0)
+
+        # Botao Sair
+        btn = Gtk.Button(label="🚪 Sair")
+        btn.get_style_context().add_class("logout-btn")
+        btn.set_halign(Gtk.Align.CENTER)
+        btn.connect("clicked", self._do_logout)
+        box.pack_start(btn, False, False, 10)
+
+    def _check_again(self):
+        """Re-checa se ja tem tempo. Se sim, sai e abre o launcher normal."""
+        info = get_time_info(self.username)
+        if info and info.get("left", 0) > 0:
+            # Tem tempo agora! Reinicia
+            print("[INFO] Tempo liberado! Reiniciando launcher...")
+            self.hide()
+            self.destroy()
+            # Reinicia o processo
+            os.execv(sys.argv[0], sys.argv)
+        return True
+
+    def _do_logout(self, button):
+        subprocess.Popen(
+            ["pkill", "-KILL", "-u", self.username],
+            stderr=subprocess.DEVNULL)
+        Gtk.main_quit()
+
+
+# ============================================================
+# Janela principal (com tempo)
+# ============================================================
+
+
+class KidLauncher(Gtk.Window):
+    def __init__(self, config, initial_time_info):
+        super().__init__(title="Kid Launcher")
+        self.config = config
+        self.username = config["_username"]
+        self.apps = collect_apps(config)
+        self._loading_dlg = None
+        self._last_time_left = initial_time_info["left"] if initial_time_info else None
+        self._blocked_apps = self._get_blocked_apps()
+
+        self.set_decorated(False)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.fullscreen()
+        self._apply_css()
+        self._build_ui()
+        self.connect("key-press-event", self._on_key_press)
+
+        if config.get("show_clock"):
+            GLib.timeout_add(1000, self._update_clock)
+        # Refresh rapido (a cada 10s)
+        GLib.timeout_add(REFRESH_INTERVAL_MS, self._update_time_left)
+
+        self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+
+    def _apply_css(self):
+        primary = self.config["primary_color"]
+        secondary = self.config["secondary_color"]
+        bg = self.config["background_color"]
+        text = self.config["text_color"]
+        css = (
+            "window { background-color: " + bg + "; }"
+            ".header { background-color: " + primary + "; color: " + text + "; padding: 20px; }"
+            ".greeting { font-family: 'Quicksand', 'Comic Sans MS', sans-serif; font-size: 32px; font-weight: bold; color: " + text + "; }"
+            ".clock { font-family: monospace; font-size: 28px; color: " + text + "; font-weight: bold; }"
+            ".time-left { font-family: monospace; font-size: 22px; color: " + text + "; font-weight: bold; padding: 6px 14px; background-color: rgba(0,0,0,0.25); border-radius: 14px; border: 2px solid " + text + "; }"
+            ".time-left.warn { background-color: rgba(255,152,0,0.7); }"
+            ".time-left.danger { background-color: rgba(244,67,54,0.85); }"
+            ".time-left.bonus { background-color: rgba(76,175,80,0.85); border-color: #ffeb3b; }"
+            ".app-button { background-color: rgba(255,255,255,0.85); border: 4px solid " + secondary + "; border-radius: 24px; padding: 16px; margin: 8px; }"
+            ".app-button:hover { background-color: rgba(255,255,255,1.0); border-color: " + primary + "; }"
+            ".app-name { font-family: 'Quicksand', 'Comic Sans MS', sans-serif; font-size: 18px; font-weight: bold; color: #333; margin-top: 8px; }"
+            ".logout-button { background-color: rgba(0,0,0,0.45); background-image: none; color: #fff; font-size: 18px; font-weight: bold; padding: 10px 22px; border-radius: 20px; border: 2px solid #fff; }"
+            ".logout-button:hover { background-color: rgba(0,0,0,0.65); border-color: #ffeb3b; }"
+            ".scrollbox { background-color: transparent; }"
+            ".bonus-toast { background-color: #4CAF50; color: white; padding: 20px 40px; border-radius: 30px; }"
+            ".bonus-toast label { font-size: 28px; font-weight: bold; color: white; }"
+            ".app-button-locked { opacity: 0.4; }"
+            ".lock-label { font-size: 13px; color: #999; font-style: italic; }"
+        )
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def _build_ui(self):
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.add(main_box)
+        main_box.pack_start(self._build_header(), False, False, 0)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.get_style_context().add_class("scrollbox")
+        main_box.pack_start(scroll, True, True, 0)
+        scroll.add(self._build_grid())
+
+    def _build_header(self):
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=20)
+        header.get_style_context().add_class("header")
+        header.set_size_request(-1, 140)
+
+        if self.config.get("show_photo"):
+            photo = self._build_photo()
+            if photo:
+                header.pack_start(photo, False, False, 20)
+
+        info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        emoji = self.config.get("greeting_emoji", "")
+        greeting_label = Gtk.Label(label="Ola, " + self.config["display_name"] + "! " + emoji)
+        greeting_label.get_style_context().add_class("greeting")
+        greeting_label.set_halign(Gtk.Align.START)
+        info_box.pack_start(greeting_label, False, False, 0)
+
+        self.time_left_label = Gtk.Label(label="Calculando tempo...")
+        self.time_left_label.get_style_context().add_class("time-left")
+        self.time_left_label.set_halign(Gtk.Align.START)
+        info_box.pack_start(self.time_left_label, False, False, 0)
+
+        header.pack_start(info_box, True, True, 0)
+        self._update_time_left()
+
+        if self.config.get("show_clock"):
+            self.clock_label = Gtk.Label()
+            self.clock_label.get_style_context().add_class("clock")
+            self._update_clock()
+            header.pack_start(self.clock_label, False, False, 20)
+
+        if self.config.get("show_logout_button"):
+            logout_btn = Gtk.Button(label="Sair")
+            logout_btn.get_style_context().add_class("logout-button")
+            logout_btn.connect("clicked", self._on_logout)
+            settings_btn = Gtk.Button(label="⚙ Config")
+            settings_btn.get_style_context().add_class("logout-button")
+            settings_btn.connect("clicked", self._on_settings)
+            header.pack_start(settings_btn, False, False, 10)
+            header.pack_start(logout_btn, False, False, 20)
+        return header
+
+    def _build_photo(self):
+        photo_path = PHOTOS_DIR / (self.username + ".jpg")
+        if not photo_path.exists():
+            photo_path = PHOTOS_DIR / (self.username + ".png")
+        if not photo_path.exists():
+            return None
+        try:
+            pb = GdkPixbuf.Pixbuf.new_from_file(str(photo_path))
+            circ = make_circular_pixbuf(pb, 100)
+            return Gtk.Image.new_from_pixbuf(circ)
+        except Exception as e:
+            print("[ERRO] Foto: " + str(e), file=sys.stderr)
+            return None
+
+    def _build_grid(self):
+        flow = Gtk.FlowBox()
+        flow.set_valign(Gtk.Align.START)
+        flow.set_homogeneous(True)
+        cols = self.config.get("columns", 4)
+        flow.set_min_children_per_line(cols)
+        flow.set_max_children_per_line(cols)
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_row_spacing(16)
+        flow.set_column_spacing(16)
+        flow.set_margin_top(30); flow.set_margin_bottom(30)
+        flow.set_margin_start(30); flow.set_margin_end(30)
+        for app in self.apps:
+            flow.add(self._build_app_button(app))
+        return flow
+
+    def _build_app_button(self, app):
+        locked = app["name"] in self._blocked_apps
+        btn = Gtk.Button()
+        btn.get_style_context().add_class("app-button")
+        if locked:
+            btn.get_style_context().add_class("app-button-locked")
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        size = self.config.get("icon_size", 160)
+        icon = self._load_icon(app.get("icon", ""), size)
+        if icon: vbox.pack_start(icon, False, False, 0)
+        nl = Gtk.Label(label=app["name"])
+        nl.get_style_context().add_class("app-name")
+        nl.set_max_width_chars(15); nl.set_line_wrap(True); nl.set_lines(2)
+        nl.set_ellipsize(Pango.EllipsizeMode.END)
+        nl.set_justify(Gtk.Justification.CENTER)
+        vbox.pack_start(nl, False, False, 0)
+        if locked:
+            lk = Gtk.Label(label="\U0001f512 sem dias restantes")
+            lk.get_style_context().add_class("lock-label")
+            lk.set_justify(Gtk.Justification.CENTER)
+            vbox.pack_start(lk, False, False, 0)
+        btn.add(vbox)
+        btn.connect("clicked", self._launch_app, app)
+        return btn
+
+    def _load_icon(self, icon_name, size):
+        if not icon_name: return self._fallback_icon(size)
+        if icon_name.startswith("/") and os.path.exists(icon_name):
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_name, size, size, True)
+                return Gtk.Image.new_from_pixbuf(pb)
+            except: pass
+        theme = Gtk.IconTheme.get_default()
+        try:
+            pb = theme.load_icon(icon_name, size, 0)
+            return Gtk.Image.new_from_pixbuf(pb)
+        except: pass
+        for d in ["/usr/share/pixmaps", "/usr/share/icons/hicolor/128x128/apps",
+                  "/usr/share/icons/hicolor/256x256/apps", "/usr/share/icons/hicolor/scalable/apps"]:
+            for ext in [".png", ".svg", ".xpm"]:
+                p = os.path.join(d, icon_name + ext)
+                if os.path.exists(p):
+                    try:
+                        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(p, size, size, True)
+                        return Gtk.Image.new_from_pixbuf(pb)
+                    except: pass
+        return self._fallback_icon(size)
+
+    def _fallback_icon(self, size):
+        theme = Gtk.IconTheme.get_default()
+        for n in ["application-default-icon", "applications-other"]:
+            try: return Gtk.Image.new_from_pixbuf(theme.load_icon(n, size, 0))
+            except: pass
+        return None
+
+    def _launch_app(self, button, app):
+        cmd = app.get("exec", "")
+        if not cmd: return
+        app_name = app.get("name", "?")
+        for c in ["%u", "%U", "%f", "%F", "%i", "%c", "%k"]:
+            cmd = cmd.replace(c, "").strip()
+        if app_name in self._blocked_apps:
+            self._show_app_blocked_dialog(app_name)
+            return
+        self._show_loading(app_name)
+        self.set_sensitive(False)
+
+        def do_launch():
+            try:
+                subprocess.Popen(shlex.split(cmd), stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                self._log_app_launch(app_name, cmd)
+                self._record_app_usage(app_name)
+            except Exception as e:
+                print("[ERRO] " + str(e), file=sys.stderr)
+            return False
+
+        def hide_loading():
+            self._hide_loading()
+            self.set_sensitive(True)
+            return False
+
+        GLib.timeout_add(150, do_launch)
+        GLib.timeout_add(3500, hide_loading)
+
+    def _show_loading(self, name):
+        if self._loading_dlg is not None: return
+        dlg = Gtk.Dialog(transient_for=self, modal=True)
+        dlg.set_decorated(False)
+        dlg.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        dlg.set_default_size(480, 220)
+        dlg.set_keep_above(True)
+        box = dlg.get_content_area()
+        box.set_spacing(20)
+        box.set_margin_top(40); box.set_margin_bottom(40)
+        box.set_margin_start(40); box.set_margin_end(40)
+        box.set_orientation(Gtk.Orientation.VERTICAL)
+        spinner = Gtk.Spinner(); spinner.set_size_request(72, 72); spinner.start()
+        spinner.set_halign(Gtk.Align.CENTER)
+        box.pack_start(spinner, False, False, 0)
+        l = Gtk.Label(); l.set_markup("<span size='xx-large' weight='bold'>Abrindo " + name + "...</span>")
+        l.set_justify(Gtk.Justification.CENTER)
+        box.pack_start(l, False, False, 0)
+        s = Gtk.Label(); s.set_markup("<span size='medium'>Aguarde um pouquinho!</span>")
+        s.set_justify(Gtk.Justification.CENTER)
+        box.pack_start(s, False, False, 0)
+        dlg.show_all()
+        self._loading_dlg = dlg
+
+    def _hide_loading(self):
+        if self._loading_dlg is not None:
+            self._loading_dlg.destroy()
+            self._loading_dlg = None
+
+    def _show_bonus_toast(self, extra_minutes):
+        """Mostra um toast verde: 'Voce ganhou +X min!'"""
+        dlg = Gtk.Window(type=Gtk.WindowType.POPUP)
+        dlg.set_decorated(False)
+        dlg.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        dlg.set_keep_above(True)
+        dlg.set_transient_for(self)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.get_style_context().add_class("bonus-toast")
+        l = Gtk.Label(label="🎉 Voce ganhou +" + str(extra_minutes) + " min! 🎉")
+        box.pack_start(l, True, True, 20)
+        dlg.add(box)
+        dlg.show_all()
+        # Esconde depois de 3.5s
+        GLib.timeout_add(3500, lambda: (dlg.destroy(), False)[1])
+
+    def _week_range(self):
+        today = date.today()
+        return (
+            (today - timedelta(days=today.weekday())).isoformat(),
+            (today + timedelta(days=6 - today.weekday())).isoformat(),
+        )
+
+    def _ensure_usage_table(self, conn):
+        conn.execute(
+            'CREATE TABLE IF NOT EXISTS app_usage ('
+            'user TEXT NOT NULL, app_name TEXT NOT NULL, used_date TEXT NOT NULL,'
+            'PRIMARY KEY (user, app_name, used_date))'
+        )
+
+    def _get_blocked_apps(self):
+        if not self.config.get("weekly_limit_enabled", False):
+            return set()
+        limit = self.config.get("weekly_limit_days", 3)
+        try:
+            ws, we = self._week_range()
+            conn = sqlite3.connect(str(DB_FILE))
+            self._ensure_usage_table(conn)
+            rows = conn.execute(
+                'SELECT app_name, COUNT(DISTINCT used_date) as d FROM app_usage '
+                'WHERE user=? AND used_date>=? AND used_date<=? GROUP BY app_name',
+                (self.username, ws, we)
+            ).fetchall()
+            conn.commit(); conn.close()
+            return {r[0] for r in rows if r[1] >= limit}
+        except Exception as e:
+            print("[AVISO] get_blocked_apps: " + str(e), file=sys.stderr)
+            return set()
+
+    def _record_app_usage(self, app_name):
+        if not self.config.get("weekly_limit_enabled", False):
+            return
+        try:
+            limit = self.config.get("weekly_limit_days", 3)
+            today_str = date.today().isoformat()
+            ws, we = self._week_range()
+            conn = sqlite3.connect(str(DB_FILE))
+            self._ensure_usage_table(conn)
+            conn.execute(
+                'INSERT OR IGNORE INTO app_usage (user, app_name, used_date) VALUES (?,?,?)',
+                (self.username, app_name, today_str)
+            )
+            row = conn.execute(
+                'SELECT COUNT(DISTINCT used_date) FROM app_usage '
+                'WHERE user=? AND app_name=? AND used_date>=? AND used_date<=?',
+                (self.username, app_name, ws, we)
+            ).fetchone()
+            conn.commit(); conn.close()
+            if row and row[0] >= limit:
+                self._blocked_apps.add(app_name)
+        except Exception as e:
+            print("[AVISO] record_app_usage: " + str(e), file=sys.stderr)
+
+    def _get_days_used(self, app_name):
+        try:
+            ws, we = self._week_range()
+            conn = sqlite3.connect(str(DB_FILE))
+            self._ensure_usage_table(conn)
+            row = conn.execute(
+                'SELECT COUNT(DISTINCT used_date) FROM app_usage '
+                'WHERE user=? AND app_name=? AND used_date>=? AND used_date<=?',
+                (self.username, app_name, ws, we)
+            ).fetchone()
+            conn.close()
+            return row[0] if row else 0
+        except:
+            return 0
+
+    def _show_app_blocked_dialog(self, app_name):
+        limit = self.config.get("weekly_limit_days", 3)
+        days_used = self._get_days_used(app_name)
+        dlg = Gtk.Dialog(transient_for=self, modal=True)
+        dlg.set_decorated(False)
+        dlg.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        dlg.set_default_size(520, 300)
+        dlg.set_keep_above(True)
+        box = dlg.get_content_area()
+        box.set_spacing(14)
+        box.set_margin_top(40); box.set_margin_bottom(30)
+        box.set_margin_start(40); box.set_margin_end(40)
+        box.set_orientation(Gtk.Orientation.VERTICAL)
+        emoji = Gtk.Label()
+        emoji.set_markup("<span size='50000'>\U0001f512</span>")
+        emoji.set_halign(Gtk.Align.CENTER)
+        box.pack_start(emoji, False, False, 0)
+        title = Gtk.Label()
+        title.set_markup("<span size='x-large' weight='bold'>" + app_name + " est\u00e1 bloqueado!</span>")
+        title.set_justify(Gtk.Justification.CENTER)
+        title.set_line_wrap(True)
+        box.pack_start(title, False, False, 0)
+        msg = Gtk.Label()
+        msg.set_markup(
+            "<span size='large'>Voc\u00ea j\u00e1 usou em <b>" + str(days_used) + " de " + str(limit) +
+            " dias</b> permitidos esta semana.\nDispon\u00edvel na pr\u00f3xima segunda-feira! \U0001f60a</span>"
+        )
+        msg.set_justify(Gtk.Justification.CENTER)
+        msg.set_line_wrap(True)
+        box.pack_start(msg, False, False, 0)
+        btn = dlg.add_button("OK", Gtk.ResponseType.OK)
+        btn.set_size_request(140, 44)
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
+
+    def _log_app_launch(self, name, cmd):
+        log_dir = Path.home() / ".kid-launcher"
+        log_dir.mkdir(exist_ok=True)
+        try:
+            with open(log_dir / "launches.log", "a", encoding="utf-8") as f:
+                f.write(datetime.now().isoformat() + "\t" + name + "\t" + cmd + "\n")
+        except: pass
+
+    def _update_clock(self):
+        if hasattr(self, "clock_label"):
+            self.clock_label.set_text(datetime.now().strftime("%H:%M"))
+        return True
+
+    def _update_time_left(self):
+        if not hasattr(self, "time_left_label"):
+            return True
+        info = get_time_info(self.username)
+        ctx = self.time_left_label.get_style_context()
+        ctx.remove_class("warn")
+        ctx.remove_class("danger")
+        ctx.remove_class("bonus")
+
+        if info is None or info.get("mode") == "esgotado":
+            self.time_left_label.set_text("Tempo esgotado!")
+            ctx.add_class("danger")
+            return True
+
+        mins = info.get("minutes", 0)
+        is_bonus = info.get("is_bonus", False)
+
+        if mins <= 0:
+            self.time_left_label.set_text("Tempo esgotado!")
+            ctx.add_class("danger")
+            return True
+
+        hrs = mins // 60
+        mins_rest = mins % 60
+        if hrs > 0:
+            txt_time = str(hrs) + "h" + str(mins_rest).zfill(2)
+        else:
+            txt_time = str(mins) + " min"
+
+        if is_bonus:
+            self.time_left_label.set_text("🎁 Bonus: " + txt_time)
+            ctx.add_class("bonus")
+        else:
+            self.time_left_label.set_text("Tempo restante: " + txt_time)
+            if mins <= 5:
+                ctx.add_class("danger")
+            elif mins <= 15:
+                ctx.add_class("warn")
+        return True
+
+    
+    def _show_time_over_dialog(self):
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
+                                message_type=Gtk.MessageType.WARNING,
+                                buttons=Gtk.ButtonsType.OK,
+                                text="Seu tempo de hoje terminou!")
+        dlg.format_secondary_text("O computador vai fechar em alguns segundos.\n"
+                                   "Pede pra um adulto se quiser mais tempo.")
+        dlg.run()
+        dlg.destroy()
+
+    def _on_key_press(self, widget, event):
+        kn = Gdk.keyval_name(event.keyval)
+        ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+        alt = event.state & Gdk.ModifierType.MOD1_MASK
+        if ctrl and alt and kn and kn.lower() == "t": return True
+        if ctrl and alt and kn and kn.startswith("F"): return True
+        if kn in ("Super_L", "Super_R"): return True
+        return False
+
+    def _on_settings(self, button):
+        """Modal de configuracoes - tamanho do mouse com aplicacao imediata."""
+        dlg = Gtk.Dialog(title="Configuracoes", transient_for=self, modal=True)
+        dlg.set_default_size(500, 320)
+        cbox = dlg.get_content_area()
+        cbox.set_orientation(Gtk.Orientation.VERTICAL)
+        cbox.set_spacing(20)
+        cbox.set_margin_top(25); cbox.set_margin_bottom(25)
+        cbox.set_margin_start(25); cbox.set_margin_end(25)
+
+        title = Gtk.Label()
+        title.set_markup("<span size='xx-large' weight='bold'>Configuracoes</span>")
+        cbox.pack_start(title, False, False, 0)
+
+        label = Gtk.Label()
+        label.set_markup("<span size='large' weight='bold'>Tamanho do Mouse:</span>")
+        label.set_halign(Gtk.Align.START)
+        cbox.pack_start(label, False, False, 0)
+
+        pref_path = Path.home() / ".kid-launcher" / "cursor.txt"
+        current_size = 48
+        if pref_path.exists():
+            try:
+                current_size = int(pref_path.read_text().strip())
+            except Exception:
+                pass
+
+        def apply_cursor_now(size):
+            """Aplica o cursor sem precisar de logoff."""
+            try:
+                # 1. Salva
+                pref_path.parent.mkdir(exist_ok=True)
+                pref_path.write_text(str(size))
+                # 2. xrdb
+                subprocess.run(["bash", "-c",
+                    "echo 'Xcursor.theme: Bibata-Modern-Classic' | xrdb -merge; "
+                    "echo 'Xcursor.size: " + str(size) + "' | xrdb -merge"],
+                    timeout=3, capture_output=True)
+                # 3. xfconf
+                subprocess.run(["xfconf-query", "-c", "xsettings",
+                    "-p", "/Gtk/CursorThemeName", "-s", "Bibata-Modern-Classic"],
+                    timeout=3, capture_output=True)
+                subprocess.run(["xfconf-query", "-c", "xsettings",
+                    "-p", "/Gtk/CursorThemeSize", "-s", str(size)],
+                    timeout=3, capture_output=True)
+                # 4. Reset cursor da raiz
+                subprocess.run(["xsetroot", "-cursor_name", "left_ptr"],
+                    timeout=3, capture_output=True)
+                # 5. Restart xfsettingsd (relê config nova)
+                subprocess.run(["bash", "-c",
+                    "pkill -HUP xfsettingsd 2>/dev/null; "
+                    "sleep 0.3; "
+                    "(xfsettingsd &) >/dev/null 2>&1"],
+                    timeout=3, capture_output=True)
+            except Exception as e:
+                print("[ERRO] apply_cursor_now: " + str(e), file=sys.stderr)
+
+        sizes = [(24, "Pequeno"), (48, "Medio"), (64, "Grande")]
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        btn_box.set_homogeneous(True)
+        all_btns = []
+
+        def make_handler(s, btns):
+            def handler(b):
+                apply_cursor_now(s)
+                for x in btns:
+                    x.get_style_context().remove_class("suggested-action")
+                b.get_style_context().add_class("suggested-action")
+                # Feedback visual rapido
+                msg = Gtk.Label()
+                msg.set_markup("<span size='small' color='#4CAF50' weight='bold'>Aplicado! Se nao mudou completamente, clique 'Reiniciar Sessao' embaixo.</span>")
+                msg.set_line_wrap(True)
+                if hasattr(self, '_cursor_msg') and self._cursor_msg:
+                    cbox.remove(self._cursor_msg)
+                self._cursor_msg = msg
+                cbox.pack_start(msg, False, False, 0)
+                cbox.show_all()
+            return handler
+
+        for size, txt in sizes:
+            b = Gtk.Button(label=txt + "\n(" + str(size) + "px)")
+            b.set_size_request(-1, 80)
+            if size == current_size:
+                b.get_style_context().add_class("suggested-action")
+            all_btns.append(b)
+
+        for i, (size, txt) in enumerate(sizes):
+            all_btns[i].connect("clicked", make_handler(size, all_btns))
+            btn_box.pack_start(all_btns[i], True, True, 0)
+
+        cbox.pack_start(btn_box, False, False, 0)
+
+        info = Gtk.Label()
+        info.set_markup("<span size='small' style='italic'>Se o cursor nao mudar imediato, clique 'Reiniciar Sessao' (faz logoff/login automatico).</span>")
+        info.set_line_wrap(True)
+        cbox.pack_start(info, False, False, 0)
+
+        # Botao Reiniciar Sessao (mata launcher, LightDM volta pra tela de login)
+        def restart_session(b):
+            try:
+                # Garante que cursor.txt foi escrito
+                # Mata o openbox/launcher -> LightDM volta pra tela de login
+                subprocess.Popen(["bash", "-c", "pkill -KILL -u $USER"])
+            except Exception as e:
+                print("[ERRO restart]: " + str(e), file=sys.stderr)
+
+        dlg.add_button("Fechar", Gtk.ResponseType.CLOSE)
+        restart_btn = dlg.add_button("Reiniciar Sessao", 1)
+        restart_btn.get_style_context().add_class("destructive-action")
+        restart_btn.connect("clicked", restart_session)
+
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
+
+
+    def _on_logout(self, button):
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
+                                message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.YES_NO,
+                                text="Voce quer realmente sair?")
+        r = dlg.run(); dlg.destroy()
+        if r == Gtk.ResponseType.YES:
+            subprocess.Popen(["dbus-send", "--type=method_call",
+                              "--dest=org.gnome.SessionManager",
+                              "/org/gnome/SessionManager",
+                              "org.gnome.SessionManager.Logout", "uint32:1"],
+                             stderr=subprocess.DEVNULL)
+            subprocess.Popen(["pkill", "-KILL", "-u", self.username],
+                             stderr=subprocess.DEVNULL)
+            Gtk.main_quit()
+
+
+def main():
+    config = load_config()
+    print("[INFO] Launcher v5 - " + config["_username"])
+
+    # === MUDANCA PRINCIPAL: checa tempo ANTES de mostrar UI ===
+    info = get_time_info(config["_username"])
+    if info is not None and info.get("left", 0) <= 0:
+        # Sem tempo - mostra tela de bloqueio
+        print("[INFO] Sem tempo disponivel. Mostrando tela de bloqueio.")
+        win = NoTimeWindow(config, info)
+    else:
+        # Tem tempo - launcher normal
+        win = KidLauncher(config, info)
+
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

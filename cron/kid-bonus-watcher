@@ -1,0 +1,1 @@
+* * * * * root /usr/local/bin/kid-bonus-watcher.py >> /var/log/kid-bonus-watcher.log 2>&1

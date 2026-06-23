@@ -1,0 +1,13 @@
+*.db
+*.log
+*.bak
+*.bak.*
+config/example/user-*.json
+/etc/
+__pycache__/
+*.pyc
+.env
+last-online.json
+public/
+saved-hours.json
+photos/
